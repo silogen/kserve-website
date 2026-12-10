@@ -834,7 +834,7 @@ List of labels that are not allowed to be propagated to Knative revisions which 
 
 ## LLMInferenceService Configuration
 
-Feature gates for the LLMInferenceService controller. Every gate is off by default. The `llmisvc` key isn't in the default ConfigMap; add it to turn a gate on. There is no Helm value for it yet.
+Feature gates for the LLMInferenceService controller. Every gate is off by default. The `llmisvc` key is not in the default ConfigMap, so you add it to turn a gate on. There is no Helm value for it yet.
 
 <Tabs>
 <TabItem value="global" label="Global (ConfigMap)">
@@ -857,8 +857,18 @@ data:
 </TabItem>
 </Tabs>
 
+### Enable a Feature Gate
+
+Edit the ConfigMap in your KServe installation namespace (usually `kserve`):
+
+```bash
+kubectl edit configmap inferenceservice-config -n kserve
+```
+
+Add the `llmisvc` entry under `data` if it is missing, set the gates you want to `true`, and keep the other entries unchanged.
+
 :::warning
-The value must be valid JSON. If it doesn't parse, the controller stops reconciling every LLMInferenceService until it's fixed. An unknown gate name is ignored, so a misspelled gate stays off.
+The value must be valid JSON. If it does not parse, the controller stops reconciling every LLMInferenceService until you fix it. An unknown gate name is ignored, so a misspelled gate stays off.
 :::
 
 ### DisaggregatedSet
@@ -870,22 +880,28 @@ Runs the prefill and decode workloads of a disaggregated service as one LeaderWo
 - **Possible values:** `true`, `false`
 - **Default:** `false`
 
-The prefill/decode presets set the annotation to `"true"`, so turning the gate on moves every prefill/decode service that doesn't set it to `"false"` onto a `DisaggregatedSet`. This needs the LeaderWorkerSet `DisaggregatedSet` CRD, and autoscaled roles also need the `DisaggregatedSetRoleScaler` CRD from LeaderWorkerSet v0.10.0 or later.
+The prefill/decode presets set the annotation to `"true"`, so turning the gate on moves every prefill/decode service that does not set it to `"false"` onto a `DisaggregatedSet`. This needs the LeaderWorkerSet `DisaggregatedSet` CRD, and autoscaled roles also need the `DisaggregatedSetRoleScaler` CRD from LeaderWorkerSet v0.10.0 or later.
 
-A running service that moves onto or off a `DisaggregatedSet` is unavailable until its new pods are ready, and gets a `MigratingToDisaggregatedSet` or `MigratingFromDisaggregatedSet` warning event. The service's `DisaggregatedSetUsed` condition says why a service that requests the backend doesn't use it. The controller picks up a change to the gate without a restart, but it looks for the CRDs only at startup, so restart it after installing LeaderWorkerSet.
+A running service that moves onto or off a `DisaggregatedSet` is unavailable until its new pods are ready, and gets a `MigratingToDisaggregatedSet` or `MigratingFromDisaggregatedSet` warning event. If a service requests the backend but does not use it, its `DisaggregatedSetUsed` condition says why.
+
+The controller picks up a change to the gate without a restart. It looks for the CRDs only at startup, though, so restart it after you install LeaderWorkerSet.
 
 ### Placement Eligibility
 
-Lets KServe skip candidate configs whose [placement requirements](../model-serving/generative-inference/llmisvc/placement-requirements.md) no node in the cluster meets. It doesn't check free capacity; the scheduler still places the pods.
+Lets KServe skip candidate configs whose [placement requirements](../model-serving/generative-inference/llmisvc/placement-requirements.md) no node in the cluster meets. It does not check free capacity; the scheduler still places the pods.
 
 - **Global key:** `featureGates.placementEligibility`
 - **Possible values:** `true`, `false`
 - **Default:** `false`
 
-Restart the LLMInferenceService controller after changing it: the gate decides at startup which resources the controller watches.
+The gate decides at startup which resources the controller watches, so restart the controller after you change it:
+
+```bash
+kubectl rollout restart deployment llmisvc-controller-manager -n kserve
+```
 
 :::note
-This gate is alpha and has no effect yet. Configs with placement requirements are accepted and validated whether it's on or off.
+This gate is alpha and has no effect yet. Configs with placement requirements are accepted and validated whether it is on or off.
 :::
 
 ## Logger Configuration
