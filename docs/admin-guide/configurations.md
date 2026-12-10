@@ -832,6 +832,63 @@ List of labels that are not allowed to be propagated to Knative revisions which 
 - **Possible values:** Array of label keys
 - **Default:** `[]`
 
+## LLMInferenceService Configuration
+
+Feature gates for the LLMInferenceService controller. All gates are off by default, and the `llmisvc` key is not part of the default ConfigMap. Add the key to turn a gate on. There is no Helm value for it yet.
+
+<Tabs>
+<TabItem value="global" label="Global (ConfigMap)">
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: inferenceservice-config
+  namespace: kserve
+data:
+  llmisvc: |-
+    {
+      "featureGates": {
+        "disaggregatedSet": false
+      }
+    }
+```
+</TabItem>
+</Tabs>
+
+### Enable a Feature Gate
+
+Edit the ConfigMap in your KServe installation namespace (usually `kserve`):
+
+```bash
+kubectl edit configmap inferenceservice-config -n kserve
+```
+
+Add the `llmisvc` entry under `data` if it is missing, set the gates you want to `true`, and keep the other entries unchanged.
+
+:::warning
+The value must be valid JSON. If it does not parse, the controller stops reconciling every LLMInferenceService until you fix it. An unknown gate name is ignored, so a misspelled gate stays off.
+:::
+
+### DisaggregatedSet
+
+Runs the prefill and decode workloads of a service as a single `DisaggregatedSet`, an API of the LeaderWorkerSet project. Both roles then upgrade as one unit instead of rolling independently.
+
+- **Global key:** `featureGates.disaggregatedSet`
+- **Per-service annotation key:** `serving.kserve.io/enable-disaggregated-set` in `spec.annotations`
+- **Possible values:** `true`, `false`
+- **Default:** `false`
+
+:::warning
+Turning the gate on changes existing services. The built-in prefill/decode presets already set the annotation to `"true"`, so every prefill/decode service moves to a `DisaggregatedSet` unless it sets the annotation to `"false"`. A running service that moves onto or off a `DisaggregatedSet` is unavailable until its new pods are ready.
+:::
+
+The gate needs the `DisaggregatedSet` CRD from LeaderWorkerSet. Autoscaled roles also need the `DisaggregatedSetRoleScaler` CRD, from LeaderWorkerSet v0.10.0 or later.
+
+A service that moves gets a `MigratingToDisaggregatedSet` or `MigratingFromDisaggregatedSet` warning event. If a service has the annotation but is not running on a `DisaggregatedSet`, its `DisaggregatedSetUsed` condition says why.
+
+The controller picks up a change to the gate without a restart. It looks for the CRDs only at startup, though, so restart it after you install LeaderWorkerSet.
+
 ## Logger Configuration
 
 Configures the logging sidecar container for request/response logging.
