@@ -1,77 +1,138 @@
 ---
-title: Placement Requirements
+sidebar_label: "Placement Requirements"
+title: "Placement Requirements for LLMInferenceServiceConfig"
 description: Declare which nodes the pods of an LLMInferenceServiceConfig need
 ---
 
-# Placement Requirements
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+# Placement Requirements for LLMInferenceServiceConfig
 
 :::warning[Alpha]
-`spec.selection` is an alpha field of `LLMInferenceServiceConfig`. KServe validates it but does not act on it yet: a config that sets it is merged into services exactly like one that does not. Later releases use it to choose the configs that fit the cluster ([kserve/kserve#6277](https://github.com/kserve/kserve/issues/6277)). Field names may still change.
+`spec.selection` is an alpha field and its names may still change. In this release KServe only validates it. It does not change which configs a service uses or where pods run. A later release will use it to choose between configs ([kserve/kserve#6277](https://github.com/kserve/kserve/issues/6277)).
 :::
 
-You can declare which nodes the pods of an `LLMInferenceServiceConfig` need in `spec.selection`. The requirements use the pod's own scheduling terms: resource requests, node labels and node affinity expressions.
+A config that is tuned for one GPU model only works on nodes that have that GPU. In `spec.selection`, a config states what its pods need from a node, using the fields you already know from pod scheduling: resource requests, node labels and node affinity expressions.
 
-Requirements describe where the pods may run, not where they will run. A node that has the requested resources meets a requirement even while other pods use them, so a fitting config does not reserve or check free capacity, and the scheduler still places the pods.
+`spec.selection` describes the config and schedules nothing. KServe removes it when it merges the config into a service. Your config still sets its node selector or affinity and its container resources in the pod template, as before.
+
+Requirements describe where the pods may run, not where they will run. KServe will compare them with what a node has in total, not with what is free. A node whose GPUs are all in use still meets a requirement. KServe reserves nothing, and the scheduler still places the pods.
 
 ## Example
 
-This config is tuned for four MI300X GPUs per pod, and its prefill pods need only one:
+These configs serve Llama 3.1 70B Instruct. Each states its requirement under `selection` and repeats it in the pod template:
 
-```yaml title="llama-3-3-70b-mi300x.yaml"
+<Tabs groupId="gpu-vendor">
+<TabItem value="amd" label="AMD Instinct MI325X">
+
+```yaml title="llama-3-1-70b-mi325x.yaml"
 apiVersion: serving.kserve.io/v1alpha2
 kind: LLMInferenceServiceConfig
 metadata:
-  name: llama-3-3-70b-mi300x
-  labels:
-    example.com/model: llama-3.3-70b
+  name: llama-3-1-70b-mi325x
 spec:
-  selection:
-    requirements:                 # alternatives: the config fits when any one entry does
+  selection:                      # read by KServe
+    requirements:
     - node:
         resources:
-          amd.com/gpu: "4"
+          amd.com/gpu: "2"
+        matchExpressions:
+        - key: amd.com/gpu.product-name
+          operator: In
+          values: [AMD_Instinct_MI325X_OAM, AMD_Instinct_MI325X_VF]
+  template:                       # read by the scheduler
+    affinity:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+          - matchExpressions:
+            - key: amd.com/gpu.product-name
+              operator: In
+              values: [AMD_Instinct_MI325X_OAM, AMD_Instinct_MI325X_VF]
+    containers:
+    - name: main
+      resources:
+        limits:
+          amd.com/gpu: "2"
+```
+
+</TabItem>
+<TabItem value="nvidia" label="NVIDIA H100">
+
+```yaml title="llama-3-1-70b-h100.yaml"
+apiVersion: serving.kserve.io/v1alpha2
+kind: LLMInferenceServiceConfig
+metadata:
+  name: llama-3-1-70b-h100
+spec:
+  selection:                      # read by KServe
+    requirements:
+    - node:
+        resources:
+          nvidia.com/gpu: "4"
         nodeSelector:
-          amd.com/gpu.product-name: MI300X
-    roles:
-      prefill:                    # in place of the top-level requirements
-        requirements:
-        - node:
-            resources:
-              amd.com/gpu: "1"
-            nodeSelector:
-              amd.com/gpu.product-name: MI300X
-  # ... model, workload and router settings as in any other config
+          nvidia.com/gpu.product: NVIDIA-H100-80GB-HBM3
+  template:                       # read by the scheduler
+    nodeSelector:
+      nvidia.com/gpu.product: NVIDIA-H100-80GB-HBM3
+    containers:
+    - name: main
+      resources:
+        limits:
+          nvidia.com/gpu: "4"
+```
+
+</TabItem>
+</Tabs>
+
+The GPU counts differ because the GPUs differ in memory. An MI325X has 256 GB and an H100 has 80 GB, and the weights of this model take about 141 GB at 16-bit precision.
+
+The product labels come from the node labeller of the AMD GPU Operator and from NVIDIA GPU Feature Discovery. On bare metal the AMD value ends in the form factor, such as `_OAM`. In a virtual machine it ends in `_VF`. To see the values on your nodes, run:
+
+```bash
+kubectl get nodes -L amd.com/gpu.product-name,nvidia.com/gpu.product
 ```
 
 ## Requirements
 
-`spec.selection.requirements` is a list of alternatives. The config fits a cluster when any one entry fits, and everything set in an entry must hold at once. A config without requirements fits any cluster.
+This section and the next define what the fields mean. KServe does not evaluate them in this release.
 
-### Field Reference
+Each entry in `spec.selection.requirements` describes one kind of node. A node meets an entry when it has every label the entry asks for and its allocatable resources are at least the amounts listed. A config fits a cluster when at least one node meets at least one entry. A config with no requirements fits any cluster.
+
+Use several entries when the same image and settings work on more than one kind of node. Write a separate config when the image or the engine flags differ, as they do between ROCm and CUDA.
+
+The paths in this table are relative to `spec.selection`:
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `spec.selection.requirements` | array | No | Alternatives for the config's pods |
-| `requirements[].node` | object | Yes | What one pod needs from the node it runs on |
-| `requirements[].node.resources` | map | No | Resources one pod requests, compared with the node's allocatable resources, for example `amd.com/gpu: "4"` |
-| `requirements[].node.nodeSelector` | map | No | Labels the node must carry, as in a pod's `nodeSelector` |
-| `requirements[].node.matchExpressions` | array | No | Node label expressions that form one node affinity term, with the operators of a pod's node affinity (`In`, `NotIn`, `Exists`, `DoesNotExist`, `Gt`, `Lt`). All of them must hold |
-| `requirements[].labels` | map | No | Labels that describe this alternative, for example the hardware target it names, in addition to the config's own `metadata.labels`. They let one config cover several hardware targets |
+| `requirements` | array | No | The entries. One that a node meets is enough |
+| `requirements[].node` | object | Yes | What one pod needs from its node |
+| `requirements[].node.resources` | map | No | Resources one pod requests, compared with the node's `status.allocatable` |
+| `requirements[].node.nodeSelector` | map | No | Labels the node must have, as in a pod's `nodeSelector` |
+| `requirements[].node.matchExpressions` | array | No | Node label expressions, as in one term of a pod's node affinity. All of them must hold |
+| `requirements[].labels` | map | No | Labels for this entry, for example the GPU model it is for. KServe does not read them yet |
 
-Requirements describe a kind of node, not a single node, so they cannot select on `kubernetes.io/hostname`.
+:::note
+- A node that hands out its GPUs through Dynamic Resource Allocation (DRA) does not list them in `status.allocatable`. It does not meet a requirement on `amd.com/gpu` or `nvidia.com/gpu`.
+- `Gt` and `Lt` compare whole numbers. They do not work on a label value with a unit, such as `amd.com/gpu.vram=256G`.
+- `kubernetes.io/hostname` is rejected, because a requirement describes a kind of node and not one node.
+:::
 
 ## Per-Role Requirements
 
-The top-level requirements apply to every role. Use `spec.selection.roles` to replace them for single roles:
+A service with `spec.prefill` runs two workloads, prefill and decode, and each can need different hardware. `spec.selection.roles` sets requirements for one of them. A service without prefill has a single workload, which is also called `decode`.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `spec.selection.roles.decode` | object | No | The main workload: the decode workload of a service with prefill, and the only workload of a service without |
-| `spec.selection.roles.prefill` | object | No | The prefill workload of a service with prefill |
-| `roles.<role>.requirements` | array | No | Alternatives for the role's pods, in place of the top-level requirements |
-| `roles.<role>.worker.requirements` | array | No | Alternatives for the worker pods of a multi-node role, in place of the role's requirements |
+| `roles.decode` | object | No | Requirements for the decode workload |
+| `roles.prefill` | object | No | Requirements for the prefill workload |
+| `roles.<role>.requirements` | array | No | Entries for the pods of this role |
+| `roles.<role>.worker.requirements` | array | No | Entries for the worker pods of a multi-node role |
 
-A list that is omitted inherits from the level above: a role without `requirements` uses the top-level ones, and workers without their own use the role's. The config fits a cluster only when every role does.
+Each level falls back to the one above. A role without `requirements` uses the top-level list. In a multi-node role, the leader pod uses the role's list, and the worker pods use it too unless you set `worker.requirements`. An override replaces the list above it. The two are not merged, so repeat what still applies.
+
+In this config the prefill pods need one GPU instead of two:
 
 ```yaml
 spec:
@@ -79,69 +140,35 @@ spec:
     requirements:
     - node:
         resources:
-          amd.com/gpu: "8"
+          amd.com/gpu: "2"
+        matchExpressions:
+        - key: amd.com/gpu.product-name
+          operator: In
+          values: [AMD_Instinct_MI325X_OAM, AMD_Instinct_MI325X_VF]
     roles:
-      decode:
-        worker:                   # workers of a multi-node decode
-          requirements:
-          - node:
-              resources:
-                amd.com/gpu: "8"
-                rdma/roce_shared: "1"
+      prefill:
+        requirements:             # replaces the top-level list for prefill pods
+        - node:
+            resources:
+              amd.com/gpu: "1"
+            matchExpressions:
+            - key: amd.com/gpu.product-name
+              operator: In
+              values: [AMD_Instinct_MI325X_OAM, AMD_Instinct_MI325X_VF]
 ```
 
-A config is often a fragment of the final service, such as an add-on for RDMA, so an override for a role the final service does not have is ignored.
+A config with roles fits a cluster only when every role does. KServe accepts an override for a role that the final service does not have, because a config cannot know which other configs it will be merged with.
 
 ## Validation
 
-KServe rejects a config when you apply it, rather than when a service uses it, if its `selection`:
+KServe validates `spec.selection` when you create or update a config. It rejects a config with:
 
-- has an empty `requirements` list, an entry without `node`, or an empty role or worker override such as `prefill: {}`
-- has invalid label keys or values in `labels` or `nodeSelector`, or `matchExpressions` that do not parse
-- selects on `kubernetes.io/hostname`
+- an empty `requirements` list, an entry without `node`, or an empty role or worker override such as `prefill: {}`
+- an invalid label key or value in `labels` or `nodeSelector`
+- an invalid `matchExpressions` entry, such as an unknown operator
+- a requirement on `kubernetes.io/hostname`
 
-Configs with `selection` are accepted whether or not the [placement eligibility gate](../../../admin-guide/configurations.md#placement-eligibility) is on, so you can apply a catalog of configs before the feature is enabled.
-
-`selection` is only permitted on `LLMInferenceServiceConfig`. An `LLMInferenceService` that sets it is rejected, and the block is dropped when configs are merged into a service, so it never reaches the workloads.
-
-## Try It
-
-Apply the example config from above:
-
-```bash
-kubectl apply -f llama-3-3-70b-mi300x.yaml
-```
-
-:::tip[Expected Output]
-```
-llminferenceserviceconfig.serving.kserve.io/llama-3-3-70b-mi300x created
-```
-:::
-
-Then apply a config whose requirement names a single node:
-
-```bash
-kubectl apply -f - <<EOF
-apiVersion: serving.kserve.io/v1alpha2
-kind: LLMInferenceServiceConfig
-metadata:
-  name: llama-3-3-70b-node-1
-spec:
-  selection:
-    requirements:
-    - node:
-        nodeSelector:
-          kubernetes.io/hostname: gpu-node-1
-EOF
-```
-
-The webhook rejects it and names the field:
-
-:::tip[Expected Output]
-```
-Error from server (Invalid): error when creating "STDIN": admission webhook "llminferenceserviceconfig.kserve-webhook-server.v1alpha2.validator" denied the request: LLMInferenceServiceConfig.serving.kserve.io "llama-3-3-70b-node-1" is invalid: spec.selection.requirements[0].node.nodeSelector[kubernetes.io/hostname]: Forbidden: requirements match hardware, not individual nodes
-```
-:::
+Validation does not depend on the [placement eligibility gate](../../../admin-guide/configurations.md#placement-eligibility). Only an `LLMInferenceServiceConfig` can set `spec.selection`, and KServe rejects an `LLMInferenceService` that sets it.
 
 ## Next Steps
 
