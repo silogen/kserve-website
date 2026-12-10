@@ -139,6 +139,7 @@ const sidebars: SidebarsConfig = {
                 "model-serving/generative-inference/llmisvc/kv-cache-offloading",
                 "model-serving/generative-inference/llmisvc/llmisvc-configuration",
                 "model-serving/generative-inference/llmisvc/llmisvc-config-composition",
+                "model-serving/generative-inference/llmisvc/placement-requirements",
                 "model-serving/generative-inference/llmisvc/llmisvc-dependencies",
                 {
                   type: 'category',

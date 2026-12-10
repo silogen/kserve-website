@@ -832,6 +832,62 @@ List of labels that are not allowed to be propagated to Knative revisions which 
 - **Possible values:** Array of label keys
 - **Default:** `[]`
 
+## LLMInferenceService Configuration
+
+Feature gates for the LLMInferenceService controller. Every gate is off by default. The `llmisvc` key isn't in the default ConfigMap; add it to turn a gate on. There is no Helm value for it yet.
+
+<Tabs>
+<TabItem value="global" label="Global (ConfigMap)">
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: inferenceservice-config
+  namespace: kserve
+data:
+  llmisvc: |-
+    {
+      "featureGates": {
+        "disaggregatedSet": false,
+        "placementEligibility": false
+      }
+    }
+```
+</TabItem>
+</Tabs>
+
+:::warning
+The value must be valid JSON. If it doesn't parse, the controller stops reconciling every LLMInferenceService until it's fixed. An unknown gate name is ignored, so a misspelled gate stays off.
+:::
+
+### DisaggregatedSet
+
+Runs the prefill and decode workloads of a disaggregated service as one LeaderWorkerSet `DisaggregatedSet`, so both roles upgrade as one unit instead of rolling independently.
+
+- **Global key:** `featureGates.disaggregatedSet`
+- **Per-service annotation key:** `serving.kserve.io/enable-disaggregated-set` in `spec.annotations`
+- **Possible values:** `true`, `false`
+- **Default:** `false`
+
+The prefill/decode presets set the annotation to `"true"`, so turning the gate on moves every prefill/decode service that doesn't set it to `"false"` onto a `DisaggregatedSet`. This needs the LeaderWorkerSet `DisaggregatedSet` CRD, and autoscaled roles also need the `DisaggregatedSetRoleScaler` CRD from LeaderWorkerSet v0.10.0 or later.
+
+A running service that moves onto or off a `DisaggregatedSet` is unavailable until its new pods are ready, and gets a `MigratingToDisaggregatedSet` or `MigratingFromDisaggregatedSet` warning event. The service's `DisaggregatedSetUsed` condition says why a service that requests the backend doesn't use it. The controller picks up a change to the gate without a restart, but it looks for the CRDs only at startup, so restart it after installing LeaderWorkerSet.
+
+### Placement Eligibility
+
+Lets KServe skip candidate configs whose [placement requirements](../model-serving/generative-inference/llmisvc/placement-requirements.md) no node in the cluster meets. It doesn't check free capacity; the scheduler still places the pods.
+
+- **Global key:** `featureGates.placementEligibility`
+- **Possible values:** `true`, `false`
+- **Default:** `false`
+
+Restart the LLMInferenceService controller after changing it: the gate decides at startup which resources the controller watches.
+
+:::note
+This gate is alpha and has no effect yet. Configs with placement requirements are accepted and validated whether it's on or off.
+:::
+
 ## Logger Configuration
 
 Configures the logging sidecar container for request/response logging.

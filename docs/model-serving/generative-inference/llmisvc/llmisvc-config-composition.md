@@ -355,4 +355,5 @@ The controller ships with pre-installed `LLMInferenceServiceConfig` resources in
 
 - **[Configuration Guide](./llmisvc-configuration.md)**: Full field reference for LLMInferenceService spec
 - **[Status Reference](./llmisvc-status.md)**: Understanding conditions, `appliedConfigs`, and troubleshooting
+- **[Placement Requirements](./placement-requirements.md)**: Declaring which nodes a config's pods need (alpha)
 - **[Architecture Guide](../../../concepts/architecture/control-plane-llmisvc.md)**: How the controller processes these configs during reconciliation
