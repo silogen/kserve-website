@@ -849,7 +849,8 @@ data:
   llmisvc: |-
     {
       "featureGates": {
-        "disaggregatedSet": false
+        "disaggregatedSet": false,
+        "placementEligibility": false
       }
     }
 ```
@@ -888,6 +889,15 @@ The gate needs the `DisaggregatedSet` CRD from LeaderWorkerSet. Autoscaled roles
 A service that moves gets a `MigratingToDisaggregatedSet` or `MigratingFromDisaggregatedSet` warning event. If a service has the annotation but is not running on a `DisaggregatedSet`, its `DisaggregatedSetUsed` condition says why.
 
 The controller picks up a change to the gate without a restart. It looks for the CRDs only at startup, though, so restart it after you install LeaderWorkerSet.
+
+### Placement Eligibility
+
+Reserved for choosing configs by their [placement requirements](../model-serving/generative-inference/llmisvc/placement-requirements.md). The gate has no effect in this release. Configs with placement requirements are validated whether it is on or off.
+
+- **Global key:** `featureGates.placementEligibility`
+- **Per-service annotation key:** Not supported
+- **Possible values:** `true`, `false`
+- **Default:** `false`
 
 ## Logger Configuration
 
