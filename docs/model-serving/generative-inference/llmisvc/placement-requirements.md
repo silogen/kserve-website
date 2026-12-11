@@ -98,6 +98,8 @@ kubectl get nodes -L amd.com/gpu.product-name,nvidia.com/gpu.product
 
 This section and the next define what the fields mean. KServe does not evaluate them in this release.
 
+Requirements are about the model-server pods: decode and prefill, with their workers. Router and scheduler pods are not covered.
+
 Each entry in `spec.selection.requirements` describes one kind of node. A node meets an entry when it has every label the entry asks for and its allocatable resources are at least the amounts listed. A config fits a cluster when at least one node meets at least one entry. A config with no requirements fits any cluster.
 
 Use several entries when the same image and settings work on more than one kind of node. Write a separate config when the image or the engine flags differ, as they do between ROCm and CUDA.
@@ -130,7 +132,7 @@ A service with `spec.prefill` runs two workloads, prefill and decode, and each c
 | `roles.<role>.requirements` | array | No | Entries for the pods of this role |
 | `roles.<role>.worker.requirements` | array | No | Entries for the worker pods of a multi-node role |
 
-Each level falls back to the one above. A role without `requirements` uses the top-level list. In a multi-node role, the leader pod uses the role's list, and the worker pods use it too unless you set `worker.requirements`. An override replaces the list above it. The two are not merged, so repeat what still applies.
+Each level falls back to the one above. A role without `requirements` uses the top-level list. In a multi-node role, the leader pod uses the role's list, and the worker pods use it too unless you set `worker.requirements`. An override replaces the list above it. The two are not merged, so repeat what still applies. Entries under `roles` take `node` only, because `labels` belong to the top-level entries.
 
 In this config the prefill pods need one GPU instead of two:
 
@@ -163,8 +165,10 @@ A config with roles fits a cluster only when every role does. KServe accepts an 
 
 KServe validates `spec.selection` when you create or update a config. It rejects a config with:
 
-- an empty `requirements` list, an entry without `node`, or an empty role or worker override such as `prefill: {}`
+- an empty `requirements` list or an entry without `node`
+- an empty `roles`, or an empty role or worker override such as `prefill: {}`
 - an invalid label key or value in `labels` or `nodeSelector`
+- an invalid resource name or a negative quantity in `resources`
 - an invalid `matchExpressions` entry, such as an unknown operator
 - a requirement on `kubernetes.io/hostname`
 
